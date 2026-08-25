@@ -1,0 +1,16 @@
+[package]
+name = "crap4rs"
+version = "0.1.0"
+edition = "2021"
+description = "CRAP scores (complexity^2 x (1-coverage)^3 + complexity) for Rust, from source + lcov"
+license = "MIT"
+repository = "https://github.com/bandoyer/crap4rs"
+
+[dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
