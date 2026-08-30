@@ -21,8 +21,7 @@ Options:
   --all               list every function, not just those above the threshold
   --json              machine-readable output
 Source dirs default to the current directory; target/, vendor/, node_modules/,
-tmp/, and .git/ are skipped. Files that do not parse as Rust are skipped with
-a warning.
+tmp/, and .git/ are skipped. Unreadable or unparseable Rust files fail the run.
 
 Exit codes: 0 ok; 1 usage/input error, or no functions found to analyze;
 2 functions above the threshold.";
@@ -215,7 +214,7 @@ impl<W: Write, E: Write> Runner<'_, W, E> {
 
         let mut scores = Vec::new();
         for file in source_files(&options.source_dirs) {
-            scores.extend(self.score_file(&file, &hits));
+            scores.extend(self.score_file(&file, &hits)?);
         }
         Ok(scores)
     }
@@ -231,35 +230,23 @@ impl<W: Write, E: Write> Runner<'_, W, E> {
         Ok(texts)
     }
 
-    fn score_file(&mut self, file: &str, hits: &lcov::FileHits) -> Vec<CrapScore> {
-        let Some(source) = self.readable_source(file) else {
-            return Vec::new();
-        };
-        let methods = match complexity::analyze(file, &source) {
-            Ok(methods) => methods,
-            Err(error) => {
-                let _ = writeln!(
-                    self.stderr,
-                    "crap4rs: skipping {file}: not parseable as Rust ({error})"
-                );
-                return Vec::new();
-            }
-        };
+    fn score_file(&mut self, file: &str, hits: &lcov::FileHits) -> Result<Vec<CrapScore>, i32> {
+        let source = fs::read_to_string(file).map_err(|error| {
+            let _ = writeln!(self.stderr, "crap4rs: cannot read source: {file}: {error}");
+            1
+        })?;
+        let methods = complexity::analyze(file, &source).map_err(|error| {
+            let _ = writeln!(
+                self.stderr,
+                "crap4rs: cannot analyze {file}: not parseable as Rust ({error})"
+            );
+            1
+        })?;
         let file_hits = lcov::for_file(hits, file);
-        methods
+        Ok(methods
             .into_iter()
             .map(|m| crap::score(m, file_hits))
-            .collect()
-    }
-
-    fn readable_source(&mut self, file: &str) -> Option<String> {
-        match fs::read_to_string(file) {
-            Ok(source) => Some(source),
-            Err(error) => {
-                let _ = writeln!(self.stderr, "crap4rs: skipping {file}: {error}");
-                None
-            }
-        }
+            .collect())
     }
 
     fn gate(&mut self, options: &Options, scores: Vec<CrapScore>) -> i32 {
@@ -460,4 +447,28 @@ fn skipped_directory(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| SKIPPED_DIRECTORIES.contains(&name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_source_fails_analysis() {
+        let temp = tempfile::tempdir().unwrap();
+        let missing = temp.path().join("missing.rs");
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut runner = Runner {
+            stdout: &mut stdout,
+            stderr: &mut stderr,
+        };
+
+        let result = runner.score_file(&missing.to_string_lossy(), &lcov::FileHits::new());
+
+        assert_eq!(result.unwrap_err(), 1);
+        assert!(String::from_utf8(stderr)
+            .unwrap()
+            .contains("cannot read source"));
+    }
 }

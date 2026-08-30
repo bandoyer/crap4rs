@@ -115,7 +115,7 @@ fn json_report_carries_the_contracted_fields() {
 }
 
 #[test]
-fn unparseable_files_warn_and_are_skipped() {
+fn unparseable_files_fail_the_run() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("good.rs"), "pub fn f() {}\n").unwrap();
     fs::write(dir.path().join("bad.rs"), "fn broken( {\n").unwrap();
@@ -128,9 +128,9 @@ fn unparseable_files_warn_and_are_skipped() {
         "--all",
         dir.path().to_str().unwrap(),
     ]);
-    assert_eq!(code, 0, "stderr: {stderr}");
+    assert_eq!(code, 1, "stderr: {stderr}");
     assert!(stderr.contains("bad.rs"), "stderr: {stderr}");
-    assert!(stdout.contains("[no coverage data]"), "stdout: {stdout}");
+    assert!(stdout.is_empty(), "stdout: {stdout}");
 }
 
 #[test]
